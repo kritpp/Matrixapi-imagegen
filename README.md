@@ -8,7 +8,7 @@ Current release: **v1.9.2**
 
 ### 一键安装包（推荐）
 
-[下载 Matrixapi-imagegen v1.9.2](https://github.com/kritpp/Matrixapi-imagegen/releases/download/v1.9.2/Matrixapi-imagegen-v1.9.2.zip?revision=ratio-20261106)
+[下载 Matrixapi-imagegen v1.9.2](https://github.com/kritpp/Matrixapi-imagegen/releases/download/v1.9.2/Matrixapi-imagegen-v1.9.2.zip?revision=delivery-20261126)
 
 解压后按系统运行安装程序：
 
@@ -286,3 +286,5 @@ MJ 分组直接描述画面默认普通版；Fast用`-m8f`，Turbo用`-m8t`。�
 ### 请求比例与实际比例
 
 `16:9` 表示请求目标，不代表模型一定按比例返回。技能从本地原图读取像素，分别显示实际尺寸、实际比例与请求比例。例如请求16:9、返回508×337，会显示实际约1.51:1并提示不完全一致。整数像素带来的微小差异也会如实标识；偏差提示本身不证明失败原因。不会裁剪、拉伸、补帧或自动再次收费生成。
+
+已生成图片下载兼容：正常下载只有一次 GET；超过5秒未完成时，最多增加一次同一图片 URL 的备用下载，先完整下载的立即交付。沿用系统代理，不重复生成、不重复扣费、不改像素。两条下载线路都慢或 Codex 展示阶段慢时仍可能等待；结果中的 `delivery_timing` 可区分接口和下载耗时。

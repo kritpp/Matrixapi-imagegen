@@ -25,9 +25,11 @@ import urllib.request
 import uuid
 
 try:
+    from image_download import download as download_generated_image
     from animation import media_metadata
     from postprocess import PostprocessError, parse_output_size, process_many
 except ImportError:  # pragma: no cover - allows importing this file as a module
+    from .image_download import download as download_generated_image
     from .animation import media_metadata
     from .postprocess import PostprocessError, parse_output_size, process_many
 
@@ -1920,36 +1922,10 @@ def _download_image_to_path(
     if _origin(url) == _origin(endpoint):
         headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            content_type = response.headers.get("Content-Type", "")
-            content_length = response.headers.get("Content-Length", "").strip()
-            if content_length:
-                try:
-                    if int(content_length) > MAX_RESULT_IMAGE_BYTES:
-                        raise ImageGenError("Generated image exceeds the 512 MB delivery limit")
-                except ValueError:
-                    pass
-            total = 0
-            header = b""
-            with destination.open("wb") as handle:
-                while True:
-                    chunk = response.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    total += len(chunk)
-                    if total > MAX_RESULT_IMAGE_BYTES:
-                        raise ImageGenError("Generated image exceeds the 512 MB delivery limit")
-                    if len(header) < MAX_IMAGE_HEADER_BYTES:
-                        header += chunk[: MAX_IMAGE_HEADER_BYTES - len(header)]
-                    handle.write(chunk)
-            if total == 0:
-                raise ImageGenError("Generated image is empty")
-            if content_length.isdigit() and total != int(content_length):
-                raise ImageGenError("Generated image download is incomplete; original task is retained, no image request was repeated")
-            return header, content_type
-    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ImageGenError(f"Unable to download the generated image: {exc}") from exc
+    return download_generated_image(
+        request, destination, timeout, urllib.request.urlopen, _image_extension,
+        ImageGenError, MAX_RESULT_IMAGE_BYTES, MAX_IMAGE_HEADER_BYTES,
+    )
 
 
 def save_images(

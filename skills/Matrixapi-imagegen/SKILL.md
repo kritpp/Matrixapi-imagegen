@@ -243,6 +243,19 @@ Example: `python scripts/generate.py --task-id <fresh-id> --prompt "生成蓝色
 
    User-visible wording: say “模型”, “模型服务”, or “中转站” for normal status and errors. Say “模型明确拒绝” only when the response explicitly contains a content, copyright, trademark, safety, moderation, or other policy refusal; a generic 400 is an unknown error.
 
+### Completed image download recovery
+
+After the API returns an image URL, the script downloads that existing image.
+If it is still incomplete after 5 seconds, it starts at most one additional GET
+of the same URL using the same system proxy settings. The first complete,
+validated image is handed off immediately without waiting for the losing
+connection. Neither attempt submits a new image generation, changes the API
+model, or changes image pixels. A download error retains the original task;
+recover with the same task id instead of generating again. This can recover a
+stalled connection but cannot guarantee improvement when both paths or Codex's
+own presentation are slow. Use `delivery_timing` to distinguish API wait from
+download time; never attribute a remote customer's delay without that evidence.
+
 ### Immediate result handoff (global)
 
 The JSON from the current `generate.py` command is the terminal result of the
