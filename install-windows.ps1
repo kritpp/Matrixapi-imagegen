@@ -18,6 +18,12 @@ if (-not $pythonCommand) {
     throw "Python 3 was not found. Install Python 3 and run this installer again."
 }
 
+if (Test-Path -LiteralPath $script -PathType Leaf) {
+    # Existing customers use the safe updater; do not ask for or reset credentials.
+    & (Join-Path $PSScriptRoot "update-windows.ps1")
+    exit 0
+}
+
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 Copy-Item -Path (Join-Path $source "*") -Destination $target -Recurse -Force
 

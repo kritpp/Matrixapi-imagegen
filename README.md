@@ -129,6 +129,10 @@ python <skill-directory>/scripts/generate.py --check-config
 
 ## 后续自动更新
 
+Windows 老用户：下载当前安装包并解压，双击 `update-windows.bat` 即可安全更新，
+无需重新输入 Key，也不会重置模型。直接双击 `install-windows.bat` 时，已安装用户
+也会自动进入更新流程。这次入口使用新包的修复脚本，避开旧更新器的目录占用缺陷。
+
 使用一键安装包或 GitHub 安装完成后，可以在 Codex 中输入：
 
 ```text
