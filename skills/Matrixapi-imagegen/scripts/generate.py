@@ -1390,16 +1390,7 @@ def apply_media_metadata(payload: dict[str, Any]) -> None:
     if payload.get("api_output_format") == "gif":
         animated = bool(payload["media"]) and all(m.get("format") == "gif" and m.get("animated") for m in payload["media"])
         payload["animation_returned"] = animated
-        # This helper can run before caching and again when emitting/recovering.
-        summary = re.sub(r"(?:｜)?GIF 动图：\d+ 帧｜时长：\d+ ms$", "", str(payload.get("display_summary", "")))
-        payload["display_summary"] = summary
-        if animated:
-            first = payload["media"][0]
-            payload["display_summary"] = summary + f"｜GIF 动图：{first['frame_count']} 帧｜时长：{first['duration_ms']} ms"
-            summaries = payload.get("display_summaries", [])
-            for index, media in enumerate(payload["media"]):
-                if index < len(summaries):
-                    summaries[index] += f"｜GIF 动图：{media['frame_count']} 帧｜时长：{media['duration_ms']} ms"
+        # Frame metadata remains available; the normal delivery footer is three fields.
         requested = payload.get("native_output") or {}
         payload["animation_control_policy"] = (
             "explicit_legacy_request" if any(k in requested for k in ("frame_count", "frame_duration_ms"))
@@ -3485,7 +3476,8 @@ def dimension_metadata(actual_size: str, requested_ratio: str) -> dict[str, Any]
     ratio = re.fullmatch(r"([1-9]\d*)\s*:\s*([1-9]\d*)", requested)
     result = {"actual_size": "未知", "actual_aspect_ratio": None,
               "actual_aspect_ratio_label": "未知", "requested_aspect_ratio": requested,
-              "aspect_ratio_exact_match": None}
+              "aspect_ratio_exact_match": None, "aspect_ratio_acceptable_match": None,
+              "aspect_ratio_pixel_rounding": False}
     if not pixels:
         return result
     width, height = map(int, pixels.groups())
@@ -3496,7 +3488,18 @@ def dimension_metadata(actual_size: str, requested_ratio: str) -> dict[str, Any]
                    "actual_aspect_ratio_label": exact if max(rw, rh) <= 24 else f"约{width / height:.2f}:1"})
     if ratio:
         requested_width, requested_height = map(int, ratio.groups())
-        result["aspect_ratio_exact_match"] = width * requested_height == height * requested_width
+        gap = abs(width * requested_height - height * requested_width)
+        exact_match = gap == 0
+        # Permit at most one short-edge pixel AND 0.1% relative ratio error.
+        # Keep exact geometry separately; this never modifies the image.
+        rounding = (not exact_match and gap <= max(requested_width, requested_height)
+                    and gap * 1000 <= height * requested_width)
+        result["aspect_ratio_exact_match"] = exact_match
+        result["aspect_ratio_pixel_rounding"] = rounding
+        result["aspect_ratio_acceptable_match"] = exact_match or rounding
+        if rounding:
+            d = math.gcd(requested_width, requested_height)
+            result["actual_aspect_ratio_label"] = f"约{requested_width // d}:{requested_height // d}"
     return result
 
 
@@ -3513,7 +3516,7 @@ def apply_dimension_metadata(payload: dict[str, Any]) -> None:
     payload["image_dimensions"] = details
     payload["requested_aspect_ratio"] = requested
     payload["actual_aspect_ratios"] = [item["actual_aspect_ratio"] for item in details]
-    checks = [item["aspect_ratio_exact_match"] for item in details]
+    checks = [item["aspect_ratio_acceptable_match"] for item in details]
     payload["requested_aspect_ratio_satisfied"] = (
         False if False in checks else True if checks and all(item is True for item in checks) else None
     )
@@ -3521,10 +3524,8 @@ def apply_dimension_metadata(payload: dict[str, Any]) -> None:
         payload.get("requested_size", ""), item["actual_size"], "", requested
     ) for item in details]
     payload["display_summary"] = payload["display_summaries"][0]
-    if False in checks:
-        payload["aspect_ratio_warning"] = "实际比例与请求比例不完全一致；原图已保留，不裁剪、不拉伸、不自动重发。"
-    else:
-        payload.pop("aspect_ratio_warning", None)
+    payload["aspect_ratio_mismatch"] = False in checks
+    payload.pop("aspect_ratio_warning", None)
 
 
 def format_display_summary(
@@ -3533,18 +3534,19 @@ def format_display_summary(
     quality: str,
     aspect_ratio: str,
 ) -> str:
-    """Build the local-only size/ratio line shown beside a delivered image.
+    """Show measured pixels, requested ratio, and requested resolution tier.
 
-    Quality is intentionally omitted because the relay may normalize it for a
-    provider, so showing the caller's local value can mislead customers.
+    The customer-facing quality label denotes the requested 1K/2K/4K tier,
+    not the API's low/high setting or a claim about exact delivered pixels.
     """
     metadata = dimension_metadata(actual_size, aspect_ratio)
     requested = metadata["requested_aspect_ratio"]
+    tier = str(requested_size or '').strip().upper()
+    if not re.fullmatch(r'[1-9]\d*K', tier):
+        tier = '自定义' if re.fullmatch(r'[1-9]\d*\s*[X×]\s*[1-9]\d*', tier) else '默认'
     parts = [f"实际尺寸：{metadata['actual_size']}",
-             f"实际比例：{metadata['actual_aspect_ratio_label']}",
-             f"请求比例：{'默认' if requested == 'auto' else requested}"]
-    if metadata["aspect_ratio_exact_match"] is False:
-        parts.append("实际比例与请求不完全一致")
+             f"请求比例：{'默认' if requested == 'auto' else requested}",
+             f"画质：{tier}"]
     return "｜".join(parts)
 
 

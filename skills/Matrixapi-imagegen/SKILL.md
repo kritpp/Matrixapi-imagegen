@@ -46,10 +46,14 @@ dimensions. Native 2K/4K GIF output has not been verified on these routes, so do
 not promise that resolution or silently resize to pretend it was returned.
 `aspect_ratio` / `requested_aspect_ratio` describe the requested shape, never a
 model-reported or measured result. Use local pixel-based `image_dimensions`,
-`actual_aspect_ratios`, and `display_summary` for the actual result. If
-`aspect_ratio_warning` is present, deliver the original and show the warning;
-do not claim the requested ratio was met. Exact integer-ratio differences may
-be small rounding differences, so do not infer a cause from the flag alone.
+`actual_aspect_ratios`, and `display_summary` for the actual result. Internal
+ratio diagnostics preserve exact geometry and distinguish one-pixel rounding
+from larger deviations. For normal delivery, show ONLY the three-field footer:
+measured pixels, requested ratio, and requested resolution tier labelled 画质.
+Do not add actual-ratio text, mismatch headings, or explanations about cropping,
+stretching, retries, frame counts, or timing unless the user asks. Do not claim
+pixel-exact compliance when the internal exact-match flag is false. No image
+bytes or paid-request behavior change.
 
 ### GPT Image 2.6 animated GIF
 
@@ -211,13 +215,16 @@ Example: `python scripts/generate.py --task-id <fresh-id> --prompt "生成蓝色
    `[点击打开或下载原图](C:/.../image.png)`
    Then print the terminal result's `display_summary` on its own line directly
    below the image links (for example,
-   `实际尺寸：1536×864｜实际比例：16:9｜请求比例：16:9`).
+   `实际尺寸：4096×2305｜请求比例：16:9｜画质：4K`).
    For multiple files, use the matching `display_summaries` entry when present.
-   Show `aspect_ratio_warning` once when present. A delivered image can have
-   `ok: true` while `requested_output_satisfied: false`; display the saved image
-   and explain the unmet shape requirement, without a second generation.
-   The display summary intentionally omits quality because the website may
-   normalize quality for a specific upstream channel.
+   Show only this footer after the image and original-download link. Do not add
+   the actual ratio, duplicate warnings, or technical explanations. A delivered
+   image can have `ok: true` while `requested_output_satisfied: false`; preserve
+   the measured pixels and requested ratio without claiming exact compliance
+   or generating again. Here 画质 means the requested 1K/2K/4K/8K tier, not the
+   API's auto/low/high parameter or a measurement of achieved resolution. For
+   custom pixels use 自定义, and when no resolution tier exists (such as MJ)
+   use 默认; never invent a K tier.
    This is local metadata formatting only; never issue another API request to
    obtain or verify it. Sequence and story runner events carry the same field
    per item/page and must display it with that item/page.
@@ -391,7 +398,10 @@ under `result`, `output`, `task`, `images`, or `files`, the script normalizes
 the response and retries only the free status GET. It must never resubmit the
 billed image request.
 
-When the user explicitly asks to update Matrixapi-imagegen, run exactly once:
+When the user explicitly asks to update Matrixapi-imagegen, run exactly once
+using an absolute script path and a working directory OUTSIDE the installed
+Skill (for example its parent). Never set the command's working directory to
+the Skill or its scripts folder; Windows can lock it against replacement:
 
 ```text
 python <skill-directory>/scripts/update_skill.py
@@ -404,7 +414,10 @@ required Skill files before replacing anything. It compares versions before
 download/replacement and never overwrites an equal or newer installed version
 with an older archive. It holds an update lock and keeps
 the installed Skill as a rollback backup until the new version passes
-`--check-config`. A failed validation restores the previous version. It does not
+`--check-config`. Failure to create the backup leaves the original untouched.
+A failed validation restores the previous version; if an external lock prevents
+restoration, preserve the reported backup and stop, never delete the installed
+directory to force an update. It does not
 touch generated images or `IMAGEGEN_API_KEY`, and it never calls the image
 generation API. During the v1.8.96 transition, the configuration check migrates
 only the former installer default `IMAGEGEN_MODEL=gpt-image-2.5-flare` to the new

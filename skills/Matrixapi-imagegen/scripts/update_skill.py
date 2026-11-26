@@ -230,23 +230,52 @@ def _validate_staged_skill(staged: Path, expected_version: str) -> None:
 
 
 def _replace_skill(target: Path, staged: Path, *, keep_backup: bool = False) -> Path | None:
+    target, staged = target.resolve(), staged.resolve()
     if not target.is_dir():
         raise UpdateError(f"Installed Skill directory not found: {target}")
 
     backup = target.parent / f".{target.name}.backup-{uuid.uuid4().hex[:10]}"
-    moved_old = False
+    original_cwd = Path.cwd()
+    changed_cwd = original_cwd.is_relative_to(target)
+    if changed_cwd:
+        os.chdir(target.parent)
     try:
-        os.replace(target, backup)
-        moved_old = True
-        os.replace(staged, target)
-        if not all((target / required).is_file() for required in REQUIRED_FILES):
-            raise UpdateError("The replacement Skill failed validation")
-    except Exception:
-        if target.exists():
-            shutil.rmtree(target, ignore_errors=True)
-        if moved_old and backup.exists():
-            os.replace(backup, target)
-        raise
+        try:
+            os.replace(target, backup)
+        except OSError as exc:
+            # No backup exists yet. In particular, NEVER delete target here.
+            raise UpdateError(
+                "Unable to back up the installed Skill; the old Skill was left unchanged. "
+                "Close terminals using its directory, run from outside that directory, "
+                "and retry."
+            ) from exc
+        installed_new = False
+        try:
+            os.replace(staged, target)
+            installed_new = True
+            if not all((target / required).is_file() for required in REQUIRED_FILES):
+                raise UpdateError("The replacement Skill failed validation")
+        except Exception as exc:
+            if installed_new:
+                _rollback_skill(target, backup)
+            else:
+                try:
+                    if target.exists():
+                        raise OSError("Target was recreated during replacement")
+                    os.replace(backup, target)
+                except OSError as rollback_error:
+                    raise UpdateError(
+                        f"Skill replacement failed; original files are preserved at: {backup}. "
+                        "Automatic restore could not complete; do not delete that backup."
+                    ) from rollback_error
+            raise UpdateError("Skill replacement failed; the original Skill was restored") from exc
+    finally:
+        if changed_cwd:
+            # A new release may omit the original subdirectory; keep a valid cwd.
+            try:
+                os.chdir(original_cwd)
+            except OSError:
+                os.chdir(target.parent)
     if keep_backup:
         return backup
     try:
@@ -293,6 +322,7 @@ def _installed_check(target: Path) -> dict:
             capture_output=True,
             text=True,
             timeout=30,
+            cwd=str(target.parent),
         )
         payload = json.loads(completed.stdout)
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
@@ -317,6 +347,7 @@ def _same_managed_content(target: Path, staged: Path) -> bool:
 
 
 def update_skill(archive_url: str, target: Path) -> dict:
+    target = target.resolve()
     lock_path = target.parent / f".{target.name}.update.lock"
     try:
         lock_fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)

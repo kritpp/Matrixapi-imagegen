@@ -111,7 +111,8 @@ class NativeAnimationTests(unittest.TestCase):
             self.assertTrue(result['ok'])
             self.assertTrue(result['requested_output_satisfied'])
             self.assertTrue(result['animation_controls_satisfied'])
-            self.assertEqual(result['display_summary'].count('GIF 动图'),1)
+            self.assertEqual(len(result['display_summary'].split('｜')),3)
+            self.assertNotIn('GIF 动图',result['display_summary'])
             self.assertEqual(path.read_bytes(),raw)
 
     def test_frame_only_and_duration_only_requests_are_independent(self):

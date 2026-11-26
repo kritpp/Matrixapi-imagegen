@@ -1106,8 +1106,10 @@ class AsyncResultRecoveryTests(unittest.TestCase):
             self.assertEqual(result["preview_files"], [image.resolve().as_posix()])
             self.assertEqual(
                 result["display_summary"],
-                "实际尺寸：1672×941｜实际比例：约1.78:1｜请求比例：16:9｜实际比例与请求不完全一致",
+                "实际尺寸：1672×941｜请求比例：16:9｜画质：4K",
             )
+            self.assertNotIn('aspect_ratio_warning', result)
+            self.assertFalse(result['image_dimensions'][0]['aspect_ratio_exact_match'])
             status_get.assert_not_called()
 
     def test_postprocess_recovery_replays_only_the_local_stage(self) -> None:
